@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Protist Hunter: HARDCORE Mode</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Prompt', sans-serif; overflow: hidden; background-color: #0f0518; touch-action: none; }
+        canvas { display: block; }
+        .glass-panel {
+            background: rgba(30, 10, 40, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 100, 100, 0.3);
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+        }
+        .text-glow { text-shadow: 0 0 10px rgba(255, 50, 50, 0.8); }
+        .virus-warning { animation: flashRed 0.5s infinite; }
+        @keyframes flashRed {
+            0%, 100% { box-shadow: inset 0 0 0 0 transparent; }
+            50% { box-shadow: inset 0 0 50px rgba(255, 0, 0, 0.5); }
+        }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(0,0,0,0.3); }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,100,100,0.5); border-radius: 3px; }
+        
+        .joystick-area {
+            position: absolute; bottom: 20px; left: 20px; width: 120px; height: 120px;
+            background: rgba(255,255,255,0.05); border-radius: 50%; border: 1px dashed rgba(255,100,100,0.3);
+            pointer-events: none; display: none;
+        }
+        @media (max-width: 768px) { .joystick-area { display: block; } }
+    </style>
+</head>
+<body class="text-white select-none">
+
+    <div id="damageOverlay" class="absolute top-0 left-0 w-full h-full pointer-events-none z-0"></div>
+    <canvas id="gameCanvas" class="absolute top-0 left-0 w-full h-full"></canvas>
+    
+    <div class="joystick-area flex items-center justify-center">
+        <div class="text-[10px] text-red-400">Touch Control</div>
+    </div>
+
+    <!-- UI Overlay (In-Game) -->
+    <div id="uiLayer" class="absolute top-0 left-0 w-full h-full pointer-events-none flex flex-col justify-between p-2 md:p-4 z-10 hidden">
+        <!-- Top Info Bar -->
+        <div class="flex flex-col md:flex-row justify-between items-start gap-2 w-full">
+            <!-- Score & Health -->
+            <div class="glass-panel p-2 md:p-3 min-w-[140px] border-red-500/30 pointer-events-auto">
+                <div class="flex justify-between items-end">
+                    <span class="text-xs text-red-400 font-bold tracking-widest">SCORE</span>
+                    <span class="text-2xl font-bold text-yellow-400 leading-none" id="scoreDisplay">0</span>
+                </div>
+                <div class="w-full bg-gray-900 h-2 rounded-full mt-1 overflow-hidden border border-gray-700">
+                    <div id="healthBar" class="bg-gradient-to-r from-green-500 to-red-500 h-full w-full transition-all duration-200"></div>
+                </div>
+                <div class="text-[10px] text-red-300 mt-1 text-right" id="difficultyDisplay">Difficulty: 1.0x</div>
+            </div>
+
+            <!-- Mission Display -->
+            <div id="missionPanel" class="glass-panel flex-1 w-full md:w-auto md:max-w-3xl text-center p-2 md:p-3 border-t-2 border-red-600 transition-all bg-black/40 pointer-events-auto">
+                <div class="flex items-center justify-center gap-2 mb-1">
+                    <span class="text-red-500 animate-pulse text-lg">⚠️</span>
+                    <span class="text-red-400 text-[10px] md:text-xs font-bold tracking-[0.3em]">HARDCORE MISSION</span>
+                    <span class="text-red-500 animate-pulse text-lg">⚠️</span>
+                </div>
+                <div id="missionText" class="text-base md:text-xl font-bold text-white leading-tight min-h-[3rem] flex items-center justify-center drop-shadow-md">
+                    System Initializing...
+                </div>
+                <div id="missionHint" class="text-xs md:text-sm text-yellow-500/90 mt-1 italic font-light">
+                    ข้อมูลเชิงลึกกำลังโหลด...
+                </div>
+            </div>
+
+            <!-- Time & Exit -->
+            <div class="flex flex-col gap-2 items-end">
+                <div class="glass-panel p-2 md:p-3 min-w-[90px] text-right border-red-500/30 pointer-events-auto">
+                     <div class="text-xs text-red-400 font-bold">TIME</div>
+                     <div class="text-2xl md:text-3xl font-bold text-white font-mono leading-none" id="timerDisplay">60</div>
+                </div>
+                <!-- Exit Button -->
+                <button onclick="goToStart()" class="pointer-events-auto bg-red-900/80 hover:bg-red-700 border border-red-500 text-white px-3 py-1 rounded text-xs font-bold transition-all">
+                    ❌ ออก
+                </button>
+            </div>
+        </div>
+
+        <!-- Notification Area -->
+        <div id="notificationArea" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center pointer-events-none w-full"></div>
+
+        <!-- Warning Message -->
+        <div id="virusWarning" class="hidden absolute top-20 left-1/2 transform -translate-x-1/2 bg-red-600 text-white px-4 py-1 rounded-full text-xs font-bold animate-pulse shadow-lg border border-white">
+            WARNING: VIRUS DETECTED
+        </div>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="startScreen" class="absolute top-0 left-0 w-full h-full bg-slate-950/95 z-50 flex flex-col items-center justify-center p-6 text-center backdrop-blur-md">
+        <h1 class="text-5xl md:text-7xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-500 via-orange-500 to-yellow-500 mb-2 drop-shadow-[0_0_10px_rgba(220,38,38,0.8)]">
+            HARDCORE MODE
+        </h1>
+        <p class="text-red-200 text-lg md:text-xl font-light tracking-widest mb-8">Biology Entrance Exam Level</p>
+
+        <div class="flex gap-4">
+            <button onclick="startGame()" class="px-10 py-4 bg-gradient-to-r from-red-700 to-orange-600 rounded-full font-bold text-xl shadow-[0_0_20px_rgba(220,38,38,0.6)] hover:scale-105 hover:shadow-[0_0_40px_rgba(220,38,38,0.9)] transition-all text-white border-2 border-red-400">
+                เริ่มภารกิจ (Start)
+            </button>
+            <button onclick="showGuide()" class="px-8 py-4 bg-slate-800 hover:bg-slate-700 rounded-full font-bold text-lg border border-slate-600 text-cyan-300 transition-all">
+                📖 คู่มือล่า (Guide)
+            </button>
+        </div>
+        
+        <p class="mt-8 text-xs text-gray-500 max-w-md">
+            คำเตือน: โหมดนี้มีความยากสูงและมีเนื้อหาชีววิทยาเชิงลึก เหมาะสำหรับผู้ที่เตรียมสอบ
+        </p>
+    </div>
+
+    <!-- Guide Screen (Reference) -->
+    <div id="guideScreen" class="hidden absolute top-0 left-0 w-full h-full bg-slate-900/98 z-50 flex flex-col items-center justify-center p-4 backdrop-blur-xl">
+        <div class="glass-panel w-full max-w-4xl h-[85vh] flex flex-col p-6 border-cyan-500/30">
+            <div class="flex justify-between items-center mb-4 border-b border-gray-700 pb-2">
+                <h2 class="text-2xl font-bold text-cyan-400">🔍 Protist Identification Guide</h2>
+                <button onclick="hideGuide()" class="text-gray-400 hover:text-white font-bold text-xl">✕ ปิด</button>
+            </div>
+            
+            <div class="overflow-y-auto custom-scrollbar flex-1 pr-2">
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4" id="guideGrid">
+                    <!-- Javascript will populate this -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="gameOverScreen" class="hidden absolute top-0 left-0 w-full h-full bg-slate-900/98 z-50 flex flex-col items-center justify-center p-6 text-center">
+        <h1 class="text-4xl md:text-5xl font-bold text-red-500 mb-2">GAME OVER</h1>
+        <div class="text-6xl font-black text-white mb-6 drop-shadow-lg" id="finalScore">0</div>
+        
+        <div class="glass-panel p-6 max-w-lg w-full mb-8 text-left h-[40vh] overflow-y-auto border-red-500/50">
+            <h3 class="text-yellow-300 font-bold border-b border-gray-600 pb-2 mb-3">ทบทวนความรู้ (Review):</h3>
+            <ul class="space-y-4 text-xs md:text-sm text-gray-300" id="knowledgeList">
+                <!-- Populated via JS -->
+            </ul>
+        </div>
+
+        <div class="flex gap-4 justify-center">
+            <button onclick="goToStart()" class="px-6 py-3 bg-gray-700 hover:bg-gray-600 rounded-full font-bold text-white border border-gray-500">
+                🏠 หน้าหลัก
+            </button>
+            <button onclick="startGame()" class="px-8 py-3 bg-red-600 hover:bg-red-500 rounded-full font-bold text-white shadow-lg">
+                เล่นใหม่อีกครั้ง
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        // --- Game State ---
+        let gameState = 'start';
+        let score = 0;
+        let health = 100;
+        let timeLeft = 60;
+        let lastTime = 0;
+        let timerInterval;
+        let difficultyMultiplier = 1.0;
+
+        // --- Controls ---
+        const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false, " ": false };
+        let touch = { x: 0, y: 0, active: false };
+        let mouse = { x: 0, y: 0, active: false };
+
+        // --- Entities ---
+        let player = { x: 0, y: 0, angle: -Math.PI/2, vx: 0, vy: 0, speed: 0, maxSpeed: 6.5, size: 14 };
+        let protists = [];
+        let viruses = []; 
+        let particles = [];
+
+        // --- DATA ---
+        const P_TYPES = {
+            AMOEBA: 'amoeba', PARAMECIUM: 'paramecium', EUGLENA: 'euglena',
+            GIARDIA: 'giardia', TRICHONYMPHA: 'trichonympha', TRYPANOSOMA: 'trypanosoma',
+            PLASMODIUM: 'plasmodium', DIATOM: 'diatom', DINO: 'dinoflagellate',
+            SPIROGYRA: 'spirogyra', VOLVOX: 'volvox', SLIME: 'slime_mold',
+            RED_ALGAE: 'red_algae', BROWN_ALGAE: 'brown_algae'
+        };
+
+        const PROTIST_INFO = {
+            [P_TYPES.AMOEBA]: { name: "Amoeba", desc: "รูปร่างไม่แน่นอน ใช้เท้าเทียม (Pseudopodium)" },
+            [P_TYPES.PARAMECIUM]: { name: "Paramecium", desc: "รูปรองเท้าแตะ มีขนซิเลีย (Cilia)" },
+            [P_TYPES.EUGLENA]: { name: "Euglena", desc: "สีเขียว มีหางยาว (Flagellum) จุดตาแดง" },
+            [P_TYPES.GIARDIA]: { name: "Giardia", desc: "หน้าเหมือนคนแก่ใส่แว่น (2 นิวเคลียส)" },
+            [P_TYPES.TRICHONYMPHA]: { name: "Trichonympha", desc: "ทรงระฆัง มีขนเยอะ อยู่ในปลวก" },
+            [P_TYPES.TRYPANOSOMA]: { name: "Trypanosoma", desc: "ตัวยาวคล้ายพยาธิ (โรคเหงาหลับ)" },
+            [P_TYPES.PLASMODIUM]: { name: "Plasmodium", desc: "วงแหวนเล็กๆ (ก่อโรคมาลาเรีย)" },
+            [P_TYPES.DIATOM]: { name: "Diatom", desc: "รูปทรงเรขาคณิต ผนังแก้วสีทอง" },
+            [P_TYPES.DINO]: { name: "Dinoflagellate", desc: "มีเกราะ มีร่องคาดเอว (Red Tide)" },
+            [P_TYPES.SPIROGYRA]: { name: "Spirogyra", desc: "เส้นสายสีเขียว เกลียวคลอโรพลาสต์" },
+            [P_TYPES.VOLVOX]: { name: "Volvox", desc: "ลูกบอลกลม กลิ้งได้ (Colony)" },
+            [P_TYPES.SLIME]: { name: "Slime Mold", desc: "ราเมือก แผ่นวุ้นสีส้ม/เหลือง" },
+            [P_TYPES.RED_ALGAE]: { name: "Red Algae", desc: "สาหร่ายสีแดง แตกกิ่งก้าน" },
+            [P_TYPES.BROWN_ALGAE]: { name: "Brown Algae", desc: "สาหร่ายสีน้ำตาล ใบรี" }
+        };
+
+        const MISSIONS = [
+            { type: P_TYPES.PARAMECIUM, text: "หา: สิ่งมีชีวิตที่มี Trichocyst ไว้ป้องกันตัว", hint: "ยิงเข็มพิษได้เมื่อถูกกระตุ้น (Ciliophora)" },
+            { type: P_TYPES.EUGLENA, text: "หา: สิ่งมีชีวิตที่มี Pellicle (แถบโปรตีนยืดหยุ่น)", hint: "ทำให้เปลี่ยนรูปร่างได้ (Euglenozoa)" },
+            { type: P_TYPES.AMOEBA, text: "หา: สิ่งมีชีวิตที่แบ่งไซโทพลาซึมเป็น Ecto/Endoplasm", hint: "ใช้ในการไหลของไซโทพลาซึม (Sol-Gel)" },
+            { type: P_TYPES.RED_ALGAE, text: "หา: สาหร่ายที่มีรงควัตถุ Phycoerythrin", hint: "ดูดกลืนแสงสีน้ำเงินในน้ำลึกได้ดี (สีแดง)" },
+            { type: P_TYPES.RED_ALGAE, text: "หา: สิ่งมีชีวิตที่สะสมอาหารแบบ Floridean Starch", hint: "โครงสร้างคล้าย Glycogen (Rhodophyta)" },
+            { type: P_TYPES.BROWN_ALGAE, text: "หา: สาหร่ายที่มีรงควัตถุ Fucoxanthin", hint: "สาหร่ายสีน้ำตาล (Kelps, Laminaria)" },
+            { type: P_TYPES.DIATOM, text: "หา: สิ่งมีชีวิตที่สะสมอาหารรูป Chrysolaminarin", hint: "และสะสมน้ำมัน (Oil droplets) ด้วย" },
+            { type: P_TYPES.EUGLENA, text: "หา: สิ่งมีชีวิตที่สะสมอาหารรูป Paramylon", hint: "เป็นคาร์โบไฮเดรตชนิดหนึ่ง (Euglenophyta)" },
+            { type: P_TYPES.SPIROGYRA, text: "หา: โครงสร้าง Pyrenoid (แหล่งสร้างแป้ง) ในคลอโรพลาสต์", hint: "เส้นสายสีเขียว คลอโรพลาสต์บิดเกลียว" },
+            { type: P_TYPES.TRYPANOSOMA, text: "หา: เชื้อก่อโรค African Sleeping Sickness", hint: "นำโดยแมลง Tsetse Fly (Kinetoplastida)" },
+            { type: P_TYPES.GIARDIA, text: "หา: เชื้อก่อโรค Giardiasis (โรคอุจจาระร่วง)", hint: "Diplomonadida (มี 2 นิวเคลียส)" },
+            { type: P_TYPES.PLASMODIUM, text: "หา: เชื้อที่มีระยะ Sporozoite เข้าสู่คน", hint: "ก่อโรคมาลาเรีย (Apicomplexa)" },
+            { type: P_TYPES.AMOEBA, text: "หา: Entamoeba histolytica", hint: "ก่อโรคบิดมีตัว (Amoebic Dysentery)" },
+            { type: P_TYPES.PARAMECIUM, text: "หา: การสืบพันธุ์แบบ Conjugation (แลกเปลี่ยน Micronucleus)", hint: "Ciliophora (รูปรองเท้าแตะ)" },
+            { type: P_TYPES.DINO, text: "หา: สิ่งมีชีวิตที่ทำให้เกิด Paralytic Shellfish Poisoning (PSP)", hint: "สารพิษ Saxitoxin ในปรากฏการณ์ Red Tide" },
+            { type: P_TYPES.SLIME, text: "หา: สิ่งมีชีวิตระยะ Plasmodium (Coenocytic mass)", hint: "เซลล์หลายนิวเคลียสไหลไปมาได้ (Myxomycota)" },
+            { type: P_TYPES.VOLVOX, text: "หา: Oogamy (สร้างสเปิร์มและไข่) ในสาหร่ายสีเขียว", hint: "อยู่เป็นโคโลนีทรงกลม (Chlorophyta)" }
+        ];
+
+        let currentMission = null;
+
+        // --- INIT ---
+        function init() {
+            resize();
+            window.addEventListener('resize', resize);
+            
+            // Input Handlers
+            window.addEventListener('keydown', e => {
+                if(keys.hasOwnProperty(e.key) || keys.hasOwnProperty(e.key.toLowerCase())) {
+                    keys[e.key] = true;
+                    mouse.active = false;
+                }
+            });
+            window.addEventListener('keyup', e => {
+                if(keys.hasOwnProperty(e.key) || keys.hasOwnProperty(e.key.toLowerCase())) keys[e.key] = false;
+            });
+            window.addEventListener('mousemove', e => {
+                mouse.x = e.clientX; mouse.y = e.clientY;
+                mouse.active = true;
+            });
+            window.addEventListener('mousedown', () => keys[" "] = true);
+            window.addEventListener('mouseup', () => keys[" "] = false);
+            window.addEventListener('touchstart', e => {
+                touch.active = true; mouse.active = false;
+                touch.x = e.touches[0].clientX; touch.y = e.touches[0].clientY;
+                keys[" "] = true; 
+            }, {passive:false});
+            window.addEventListener('touchmove', e => {
+                e.preventDefault();
+                touch.x = e.touches[0].clientX; touch.y = e.touches[0].clientY;
+            }, {passive:false});
+            window.addEventListener('touchend', () => { keys[" "] = false; });
+
+            // Background Dust
+            for(let i=0; i<60; i++) {
+                particles.push({
+                    x: Math.random() * window.innerWidth,
+                    y: Math.random() * window.innerHeight,
+                    size: Math.random() * 2,
+                    vy: Math.random() * 0.8 + 0.2,
+                    alpha: Math.random() * 0.4
+                });
+            }
+            
+            // Generate Guide Grid
+            generateGuide();
+            
+            // Start background loop for start screen
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            if(!mouse.active) { mouse.x = width/2; mouse.y = height/2; }
+        }
+
+        // --- Navigation Functions ---
+        function startGame() {
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('gameOverScreen').classList.add('hidden');
+            document.getElementById('guideScreen').classList.add('hidden');
+            document.getElementById('uiLayer').classList.remove('hidden');
+            
+            gameState = 'playing';
+            score = 0; health = 100; timeLeft = 60;
+            difficultyMultiplier = 1.0;
+            
+            player.x = width/2; player.y = height/2;
+            player.vx = 0; player.vy = 0;
+            
+            protists = [];
+            viruses = [];
+            spawnProtists(12);
+            pickMission();
+            updateUI();
+            
+            if(timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if(gameState === 'playing') {
+                    timeLeft--;
+                    if(timeLeft % 10 === 0 && timeLeft < 85) spawnVirus();
+                    if(timeLeft <= 0) gameOver();
+                    updateUI();
+                }
+            }, 1000);
+        }
+
+        function goToStart() {
+            gameState = 'start';
+            clearInterval(timerInterval);
+            document.getElementById('uiLayer').classList.add('hidden');
+            document.getElementById('gameOverScreen').classList.add('hidden');
+            document.getElementById('guideScreen').classList.add('hidden');
+            document.getElementById('startScreen').classList.remove('hidden');
+        }
+
+        function showGuide() {
+            document.getElementById('guideScreen').classList.remove('hidden');
+        }
+
+        function hideGuide() {
+            document.getElementById('guideScreen').classList.add('hidden');
+        }
+
+        function generateGuide() {
+            const grid = document.getElementById('guideGrid');
+            grid.innerHTML = '';
+            
+            Object.values(P_TYPES).forEach(type => {
+                const info = PROTIST_INFO[type];
+                const card = document.createElement('div');
+                card.className = 'bg-slate-800/80 p-3 rounded-lg flex flex-col items-center border border-gray-700';
+                
+                // Create mini canvas
+                const miniCanvas = document.createElement('canvas');
+                miniCanvas.width = 60;
+                miniCanvas.height = 60;
+                const mCtx = miniCanvas.getContext('2d');
+                
+                // Draw representative protist
+                mCtx.translate(30, 30);
+                drawProtist(mCtx, { 
+                    type: type, x: 0, y: 0, size: type===P_TYPES.PLASMODIUM ? 15 : 20, 
+                    angle: -Math.PI/4, phase: 0 
+                });
+                
+                card.appendChild(miniCanvas);
+                
+                const title = document.createElement('h4');
+                title.innerText = info.name;
+                title.className = 'text-cyan-400 font-bold mt-2 text-sm';
+                card.appendChild(title);
+                
+                const desc = document.createElement('p');
+                desc.innerText = info.desc;
+                desc.className = 'text-gray-400 text-xs text-center mt-1';
+                card.appendChild(desc);
+                
+                grid.appendChild(card);
+            });
+        }
+
+        // --- Game Logic ---
+        function spawnProtists(n) {
+            const types = Object.values(P_TYPES);
+            for(let i=0; i<n; i++) {
+                const type = types[Math.floor(Math.random() * types.length)];
+                spawnOne(type);
+            }
+        }
+
+        function spawnOne(type) {
+            let size = 20 + Math.random()*15;
+            if(type === P_TYPES.SPIROGYRA || type === P_TYPES.RED_ALGAE || type === P_TYPES.BROWN_ALGAE) size = 45;
+            if(type === P_TYPES.PLASMODIUM) size = 12;
+
+            let x, y, d;
+            do {
+                x = Math.random() * width;
+                y = Math.random() * height;
+                d = Math.hypot(x-player.x, y-player.y);
+            } while(d < 200);
+
+            protists.push({
+                type: type,
+                x: x, y: y,
+                vx: (Math.random()-0.5) * 2,
+                vy: (Math.random()-0.5) * 2,
+                size: size,
+                angle: Math.random() * Math.PI*2,
+                phase: Math.random() * 10
+            });
+        }
+
+        function spawnVirus() {
+            let x, y, d;
+            do {
+                x = Math.random() * width;
+                y = Math.random() * height;
+                d = Math.hypot(x-player.x, y-player.y);
+            } while(d < 300);
+
+            viruses.push({
+                x: x, y: y,
+                size: 25,
+                speed: 1.5 + (difficultyMultiplier * 0.5),
+                angle: 0
+            });
+
+            const warn = document.getElementById('virusWarning');
+            warn.classList.remove('hidden');
+            setTimeout(() => warn.classList.add('hidden'), 3000);
+        }
+
+        function pickMission() {
+            const m = MISSIONS[Math.floor(Math.random() * MISSIONS.length)];
+            currentMission = m;
+            document.getElementById('missionText').innerText = m.text;
+            document.getElementById('missionHint').innerText = m.hint;
+            
+            if(protists.filter(p => p.type === m.type).length < 1) {
+                spawnOne(m.type);
+                spawnOne(m.type);
+            }
+        }
+
+        function update(dt) {
+            difficultyMultiplier = 1 + (score / 800);
+            document.getElementById('difficultyDisplay').innerText = `Difficulty: ${difficultyMultiplier.toFixed(1)}x`;
+
+            // Player Physics
+            let targetAngle = player.angle;
+            let thrust = 0;
+            const boost = keys[" "] ? 1.6 : 1.0;
+            let dx=0, dy=0;
+            if(keys.w || keys.ArrowUp) dy = -1;
+            if(keys.s || keys.ArrowDown) dy = 1;
+            if(keys.a || keys.ArrowLeft) dx = -1;
+            if(keys.d || keys.ArrowRight) dx = 1;
+
+            if(dx!==0||dy!==0) { targetAngle = Math.atan2(dy, dx); thrust = 0.6*boost; mouse.active=false; }
+            else if(touch.active) {
+                const tdx = touch.x-player.x; const tdy = touch.y-player.y;
+                if(Math.hypot(tdx,tdy)>10) { targetAngle = Math.atan2(tdy, tdx); thrust=0.6*boost; }
+            }
+            else if(mouse.active) {
+                const mdx = mouse.x-player.x; const mdy = mouse.y-player.y;
+                targetAngle = Math.atan2(mdy, mdx);
+                if(Math.hypot(mdx,mdy)>20 || keys[" "]) thrust = (keys[" "]?0.7:0.3)*boost;
+            }
+
+            let diff = targetAngle - player.angle;
+            while(diff < -Math.PI) diff += Math.PI*2;
+            while(diff > Math.PI) diff -= Math.PI*2;
+            player.angle += diff * 0.15;
+
+            if(thrust>0) {
+                player.vx += Math.cos(player.angle)*thrust;
+                player.vy += Math.sin(player.angle)*thrust;
+            }
+            player.vx *= 0.94; player.vy *= 0.94;
+            player.x += player.vx; player.y += player.vy;
+            player.x = Math.max(10, Math.min(width-10, player.x));
+            player.y = Math.max(10, Math.min(height-10, player.y));
+
+            // Protists
+            protists.forEach((p, idx) => {
+                p.x += p.vx * difficultyMultiplier; 
+                p.y += p.vy * difficultyMultiplier;
+                p.phase += dt * 0.005;
+                if(p.x < -50 || p.x > width+50) p.vx *= -1;
+                if(p.y < -50 || p.y > height+50) p.vy *= -1;
+
+                let hitDist = player.size + p.size*0.7;
+                if(Math.hypot(player.x-p.x, player.y-p.y) < hitDist) handleHit(p, idx);
+            });
+
+            // Viruses
+            viruses.forEach((v) => {
+                const angle = Math.atan2(player.y - v.y, player.x - v.x);
+                v.x += Math.cos(angle) * v.speed;
+                v.y += Math.sin(angle) * v.speed;
+                v.angle += 0.05;
+                if(Math.hypot(player.x-v.x, player.y-v.y) < player.size + v.size) {
+                    health -= 1.5;
+                    document.getElementById('damageOverlay').classList.add('virus-warning');
+                    setTimeout(()=>document.getElementById('damageOverlay').classList.remove('virus-warning'), 200);
+                    if(health <= 0) gameOver();
+                }
+            });
+
+            if(protists.length < 12) spawnProtists(1);
+        }
+
+        function handleHit(p, idx) {
+            protists.splice(idx, 1);
+            if(p.type === currentMission.type) {
+                score += 150; timeLeft += 8;
+                showFloatText("✓ Correct! +150", "#4ade80");
+                pickMission();
+            } else {
+                health -= 25;
+                showFloatText("✗ Wrong! -25 HP", "#f87171");
+                player.vx *= -1.5; player.vy *= -1.5;
+                if(health <= 0) gameOver();
+            }
+            updateUI();
+        }
+
+        function showFloatText(txt, color) {
+            const el = document.createElement('div');
+            el.innerHTML = txt;
+            el.className = 'text-2xl font-bold drop-shadow-md animate-[bounce_0.5s] absolute z-50';
+            el.style.left = (width/2 - 80) + 'px';
+            el.style.top = (height/2 - 60) + 'px';
+            el.style.color = color;
+            document.getElementById('notificationArea').appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
+        function updateUI() {
+            document.getElementById('scoreDisplay').innerText = score;
+            document.getElementById('timerDisplay').innerText = Math.ceil(timeLeft);
+            const bar = document.getElementById('healthBar');
+            bar.style.width = Math.max(0, health) + '%';
+        }
+
+        function gameOver() {
+            gameState = 'over';
+            clearInterval(timerInterval);
+            document.getElementById('uiLayer').classList.add('hidden');
+            document.getElementById('finalScore').innerText = score;
+            document.getElementById('gameOverScreen').classList.remove('hidden');
+            
+            const list = document.getElementById('knowledgeList');
+            const uniqueMissions = [...new Set(MISSIONS.map(m => `<li><strong class="text-red-400">${m.type.toUpperCase()}:</strong> ${m.hint}</li>`))];
+            list.innerHTML = uniqueMissions.sort(() => 0.5 - Math.random()).slice(0, 6).join('');
+        }
+
+        function gameLoop(time) {
+            const dt = time - lastTime;
+            lastTime = time;
+            
+            if(gameState === 'playing') {
+                update(dt);
+                draw();
+            } else if (gameState === 'start') {
+                // Background animation for start screen
+                ctx.fillStyle = '#0f0518'; ctx.fillRect(0,0,width,height);
+                ctx.fillStyle = '#ffffff';
+                particles.forEach(p => {
+                    ctx.globalAlpha = p.alpha;
+                    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+                    p.y -= p.vy; if(p.y < 0) p.y = height;
+                });
+                ctx.globalAlpha = 1.0;
+            }
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        function draw() {
+            ctx.fillStyle = '#0f0518'; ctx.fillRect(0,0,width,height);
+
+            // Particles
+            ctx.fillStyle = '#ffffff';
+            particles.forEach(p => {
+                ctx.globalAlpha = p.alpha;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+                p.y -= p.vy; if(p.y < 0) p.y = height;
+            });
+            ctx.globalAlpha = 1.0;
+
+            // Viruses
+            viruses.forEach(v => {
+                ctx.save();
+                ctx.translate(v.x, v.y);
+                ctx.rotate(v.angle);
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath();
+                for(let i=0; i<8; i++) {
+                    const angle = (i/8)*Math.PI*2;
+                    const r = (i%2===0) ? v.size : v.size*0.5;
+                    ctx.lineTo(Math.cos(angle)*r, Math.sin(angle)*r);
+                }
+                ctx.fill();
+                ctx.fillStyle = '#7f1d1d';
+                ctx.beginPath(); ctx.arc(0,0,v.size*0.4, 0, Math.PI*2); ctx.fill();
+                ctx.restore();
+            });
+
+            // Player
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            ctx.rotate(player.angle);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.beginPath(); ctx.moveTo(10,0); ctx.lineTo(-10, 8); ctx.lineTo(-10, -8); ctx.fill();
+            ctx.fillStyle = '#3b82f6';
+            ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI*2); ctx.fill();
+            if(keys[" "] || Math.abs(player.vx)>1) {
+                ctx.fillStyle = '#f59e0b';
+                ctx.beginPath(); ctx.moveTo(-12,0); ctx.lineTo(-25-Math.random()*10, 0); ctx.lineTo(-12, 4); ctx.fill();
+            }
+            ctx.restore();
+
+            // Protists
+            protists.forEach(p => {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                drawProtist(ctx, p);
+                ctx.restore();
+            });
+        }
+
+        // Updated drawProtist to accept context
+        function drawProtist(targetCtx, p) {
+            const t = performance.now();
+            targetCtx.lineWidth = 2;
+
+            switch(p.type) {
+                case P_TYPES.AMOEBA: 
+                    targetCtx.fillStyle = 'rgba(168, 85, 247, 0.7)'; targetCtx.strokeStyle = '#d8b4fe';
+                    targetCtx.beginPath();
+                    for(let i=0; i<9; i++) {
+                        const a = (i/9)*Math.PI*2;
+                        const r = p.size * (0.8 + 0.3*Math.sin(t*0.003 + i*10));
+                        targetCtx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+                    }
+                    targetCtx.closePath(); targetCtx.fill(); targetCtx.stroke();
+                    break;
+                case P_TYPES.PARAMECIUM: 
+                    targetCtx.rotate(p.angle);
+                    targetCtx.fillStyle = 'rgba(96, 165, 250, 0.7)'; targetCtx.strokeStyle = '#93c5fd';
+                    targetCtx.beginPath(); targetCtx.ellipse(0,0, p.size, p.size/2.5, 0,0,Math.PI*2); targetCtx.fill(); targetCtx.stroke();
+                    targetCtx.strokeStyle = 'rgba(255,255,255,0.4)';
+                    for(let i=0;i<16;i++) {
+                        let a = (i/16)*Math.PI*2;
+                        targetCtx.beginPath(); targetCtx.moveTo(Math.cos(a)*p.size, Math.sin(a)*p.size/2.5);
+                        targetCtx.lineTo(Math.cos(a)*(p.size+4), Math.sin(a)*(p.size/2.5+4)); targetCtx.stroke();
+                    }
+                    break;
+                case P_TYPES.EUGLENA:
+                    targetCtx.rotate(p.angle);
+                    targetCtx.fillStyle = 'rgba(74, 222, 128, 0.8)';
+                    targetCtx.beginPath(); targetCtx.ellipse(0,0, p.size, p.size/3, 0,0,Math.PI*2); targetCtx.fill();
+                    targetCtx.strokeStyle='#fff'; targetCtx.beginPath(); targetCtx.moveTo(p.size,0); targetCtx.quadraticCurveTo(p.size+20, Math.sin(t*0.02)*10, p.size+30, 0); targetCtx.stroke();
+                    targetCtx.fillStyle='red'; targetCtx.beginPath(); targetCtx.arc(p.size-5,-3,3,0,Math.PI*2); targetCtx.fill();
+                    break;
+                case P_TYPES.DIATOM: 
+                    targetCtx.rotate(p.phase);
+                    targetCtx.fillStyle = 'rgba(253, 224, 71, 0.7)'; targetCtx.strokeStyle = '#facc15'; 
+                    targetCtx.beginPath(); targetCtx.rect(-p.size/2, -p.size/2, p.size, p.size); targetCtx.fill(); targetCtx.stroke();
+                    targetCtx.beginPath(); targetCtx.moveTo(-p.size/2,0); targetCtx.lineTo(p.size/2,0); targetCtx.stroke();
+                    break;
+                case P_TYPES.BROWN_ALGAE:
+                    targetCtx.rotate(p.angle);
+                    targetCtx.fillStyle = 'rgba(160, 82, 45, 0.8)'; targetCtx.strokeStyle = '#cd853f';
+                    targetCtx.beginPath(); targetCtx.ellipse(0,0, p.size, p.size/2, 0,0,Math.PI*2); targetCtx.fill(); targetCtx.stroke();
+                    targetCtx.beginPath(); targetCtx.moveTo(0,-p.size/2); targetCtx.lineTo(0, p.size/2); targetCtx.stroke();
+                    break;
+                case P_TYPES.RED_ALGAE:
+                    targetCtx.rotate(p.angle);
+                    targetCtx.strokeStyle = '#dc2626'; targetCtx.lineWidth = 4;
+                    targetCtx.beginPath(); targetCtx.moveTo(-p.size/2, 0); targetCtx.lineTo(p.size/2, 0); 
+                    targetCtx.moveTo(0,0); targetCtx.lineTo(p.size/2, -p.size/2);
+                    targetCtx.moveTo(0,0); targetCtx.lineTo(p.size/2, p.size/2);
+                    targetCtx.stroke();
+                    break;
+                case P_TYPES.GIARDIA:
+                    targetCtx.rotate(p.angle);
+                    targetCtx.fillStyle = 'rgba(251, 191, 36, 0.7)'; targetCtx.strokeStyle = '#fff';
+                    targetCtx.beginPath(); targetCtx.moveTo(p.size, 0); 
+                    targetCtx.quadraticCurveTo(0, p.size, -p.size, 0); 
+                    targetCtx.quadraticCurveTo(0, -p.size, p.size, 0); 
+                    targetCtx.fill(); targetCtx.stroke();
+                    targetCtx.fillStyle = '#000';
+                    targetCtx.beginPath(); targetCtx.arc(0, -p.size/3, 3, 0, Math.PI*2); targetCtx.fill();
+                    targetCtx.beginPath(); targetCtx.arc(0, p.size/3, 3, 0, Math.PI*2); targetCtx.fill();
+                    break;
+                case P_TYPES.TRICHONYMPHA:
+                    targetCtx.rotate(p.angle);
+                    targetCtx.fillStyle = 'rgba(254, 202, 202, 0.6)'; targetCtx.strokeStyle = '#fca5a5';
+                    targetCtx.beginPath(); targetCtx.moveTo(p.size,0); targetCtx.lineTo(-p.size, p.size/2); targetCtx.lineTo(-p.size, -p.size/2); targetCtx.fill(); targetCtx.stroke();
+                    targetCtx.strokeStyle = '#fff'; targetCtx.lineWidth = 1;
+                    for(let i=-5; i<=5; i++) { targetCtx.beginPath(); targetCtx.moveTo(p.size, 0); targetCtx.lineTo(p.size+10, i*2); targetCtx.stroke(); }
+                    break;
+                case P_TYPES.TRYPANOSOMA:
+                    targetCtx.rotate(p.phase);
+                    targetCtx.strokeStyle = '#d946ef'; targetCtx.lineWidth = 3;
+                    targetCtx.beginPath();
+                    for(let x=-p.size; x<=p.size; x+=5) { targetCtx.lineTo(x, Math.sin(x*0.2 + t*0.01)*10); }
+                    targetCtx.stroke();
+                    break;
+                case P_TYPES.PLASMODIUM:
+                    targetCtx.fillStyle = '#f43f5e'; 
+                    for(let i=0; i<3; i++) {
+                        targetCtx.beginPath(); targetCtx.arc(Math.cos(i*2)*10, Math.sin(i*2)*10, 5, 0, Math.PI*2); targetCtx.fill();
+                        targetCtx.fillStyle = '#fff'; targetCtx.beginPath(); targetCtx.arc(Math.cos(i*2)*10+2, Math.sin(i*2)*10-2, 2, 0, Math.PI*2); targetCtx.fill();
+                        targetCtx.fillStyle = '#f43f5e'; 
+                    }
+                    break;
+                case P_TYPES.DINO:
+                    targetCtx.rotate(p.phase);
+                    targetCtx.fillStyle = 'rgba(249, 115, 22, 0.7)'; targetCtx.strokeStyle = '#fff';
+                    targetCtx.beginPath(); targetCtx.moveTo(0,-p.size); targetCtx.lineTo(p.size/1.5, 0); targetCtx.lineTo(0, p.size); targetCtx.lineTo(-p.size/1.5, 0); targetCtx.closePath(); targetCtx.fill(); targetCtx.stroke();
+                    targetCtx.beginPath(); targetCtx.moveTo(-p.size/1.5,0); targetCtx.lineTo(p.size/1.5,0); targetCtx.stroke();
+                    break;
+                case P_TYPES.SPIROGYRA:
+                    targetCtx.rotate(p.phase*0.2);
+                    targetCtx.fillStyle = 'rgba(34, 197, 94, 0.4)'; targetCtx.strokeStyle = '#22c55e';
+                    targetCtx.beginPath(); targetCtx.rect(-p.size/2, -8, p.size, 16); targetCtx.fill(); targetCtx.stroke();
+                    targetCtx.beginPath(); for(let x=-p.size/2; x<p.size/2; x+=8) { targetCtx.moveTo(x,-8); targetCtx.lineTo(x+8,8); } targetCtx.stroke();
+                    break;
+                case P_TYPES.VOLVOX:
+                    targetCtx.rotate(p.phase*0.5);
+                    targetCtx.fillStyle = 'rgba(134, 239, 172, 0.4)'; targetCtx.strokeStyle = '#86efac';
+                    targetCtx.beginPath(); targetCtx.arc(0,0, p.size, 0, Math.PI*2); targetCtx.fill(); targetCtx.stroke();
+                    targetCtx.fillStyle = '#166534';
+                    for(let k=0; k<5; k++) {
+                        let ang = (k/5)*Math.PI*2;
+                        targetCtx.beginPath(); targetCtx.arc(Math.cos(ang)*p.size*0.6, Math.sin(ang)*p.size*0.6, 4, 0, Math.PI*2); targetCtx.fill();
+                    }
+                    break;
+                case P_TYPES.SLIME:
+                    targetCtx.fillStyle = 'rgba(255, 165, 0, 0.6)'; targetCtx.strokeStyle = '#fbbf24';
+                    targetCtx.beginPath();
+                    for(let i=0; i<12; i++) {
+                        const a = (i/12)*Math.PI*2;
+                        const r = p.size * (0.6 + 0.4*Math.sin(t*0.001 + i));
+                        targetCtx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+                    }
+                    targetCtx.closePath(); targetCtx.fill(); targetCtx.stroke();
+                    break;
+                default:
+                    targetCtx.rotate(p.phase);
+                    targetCtx.fillStyle = 'rgba(200, 200, 200, 0.6)'; targetCtx.strokeStyle = '#fff';
+                    targetCtx.beginPath(); targetCtx.arc(0,0,p.size/2, 0, Math.PI*2); targetCtx.fill(); targetCtx.stroke();
+                    break;
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
